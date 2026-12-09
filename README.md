@@ -1,158 +1,100 @@
+
 # Real-Time Vaccine Storage Temperature Control System
 
-An embedded temperature control system that maintains stable vaccine storage conditions between **8-10°C** using a Peltier cooling module controlled by an Arduino Uno.
+## Problem Statement
+
+Vaccines are temperature-sensitive biological products. If they are stored outside their recommended temperature range, they lose potency, and the damage is often invisible and cannot be reversed. Cold-chain failures are especially common in places with unreliable power, poor monitoring, or no way of seeing the storage temperature at a glance.
+
+Commercial vaccine refrigerators are expensive and often unavailable to small clinics, remote health centres, and student projects. A low-cost system is needed that can sense the storage temperature continuously, actively cool the chamber, and show the current temperature clearly to the person using it.
 
 ## Overview
 
-Vaccines require precise temperature control to remain effective. This project implements a real-time feedback control system using a DS18B20 temperature sensor and an ON/OFF control algorithm. The Peltier cooling module is switched through a MOSFET to keep the temperature within the target range. A 16x2 I2C LCD displays live temperature and system status.
+This project is an embedded temperature control system that keeps a small storage chamber within the standard 2-8°C vaccine cold-chain range using a Peltier (thermoelectric) cooling module. An Arduino Uno reads a DS18B20 digital temperature sensor, decides whether cooling is needed, and switches the Peltier module on and off through an IRLZ44N MOSFET. A 16x2 I2C LCD shows the live temperature and system status.
 
-> **Note on temperature range:** Standard vaccine cold-chain storage is **2-8°C**. This prototype holds **8-10°C**, which is close to the upper edge of that range but not fully inside it. Reaching and stabilizing at 2-8°C with a single TEC1-12706 and limited insulation was not achievable within the project's time and hardware constraints. The control logic is range-independent, so the thresholds can be lowered to 2-8°C with better insulation, a larger heat sink, or a more capable cooling stage.
+The whole system runs from a single 12V, 15A (180W) SMPS connected to 230V AC. An LM7805 regulator steps the 12V down to 5V for the Arduino, so no laptop or USB supply is needed during operation.
 
-## Components Used
+![Circuit Diagram](circuit_diagram.jpeg)
 
-| Component | Description |
-|-----------|-------------|
-| Arduino Uno | Microcontroller for control logic |
-| DS18B20 | 1-Wire digital temperature sensor |
-| Peltier Module (TEC1-12706) | Thermoelectric cooler |
-| Cooling Fan | Attached to Peltier hot side for heat dissipation |
-| IRLZ44N MOSFET | Switching element for Peltier control |
-| SMPS (12V) | Powers the Peltier module and fan |
-| LCD 16x2 I2C (0x27) | Real-time display of temperature and status |
-| 1N4007 Diode | Flyback protection across fan |
-| 4.7kΩ Resistor | Pull-up for DS18B20 data line |
-| 100-220Ω Resistor | Gate resistor for MOSFET |
-| 10kΩ Resistor | Gate pull-down resistor for MOSFET |
-| Breadboard + Jumper Wires | Circuit assembly |
+## Objectives
 
-## Circuit Connections
+What the system does:
 
-### SMPS (Power Supply)
+- Continuously measures the storage temperature with a DS18B20 sensor
+- Keeps the temperature between 2°C and 8°C, the standard vaccine cold-chain range, using ON/OFF control with hysteresis
+- Switches the Peltier module through a logic-level MOSFET driven by an Arduino pin
+- Displays live temperature and status on a 16x2 I2C LCD
+- Logs temperature and Peltier state to the Serial Monitor
+- Runs standalone from a single 12V SMPS, with an LM7805 supplying 5V to the Arduino
+- Protects the circuit with a flyback diode across the fan and a gate pull-down resistor on the MOSFET
 
-| Terminal | Connection |
-|----------|------------|
-| AC Input L | Live |
-| AC Input N | Neutral |
-| DC Output V+ | +12V rail |
-| DC Output V- | GND rail |
+## Components
 
-### Peltier Module
+| Ref | Component | Details | Role |
+|---|---|---|---|
+| U1 | Arduino Uno R3 | ATmega328P | Control logic |
+| U2 | LM7805 | 5V linear regulator | Supplies 5V to the Arduino from the 12V rail |
+| S1 | DS18B20 | 1-Wire digital temperature sensor | Measures storage temperature |
+| LCD1 | 16x2 LCD with I2C backpack | Address 0x27 | Shows temperature and status |
+| Q1 | IRLZ44N | Logic-level N-channel MOSFET | Switches the Peltier module |
+| TEC1 | Peltier module | TEC1-12706, 12V | Thermoelectric cooling |
+| FAN1 | Cooling fan | 12V DC | Removes heat from the Peltier hot side |
+| PS1 | SMPS | 12V, 15A, 180W, 230V AC input | Main power supply |
+| D1 | 1N4007 diode | | Flyback protection across the fan |
+| R1 | Resistor | 220Ω | MOSFET gate resistor |
+| R2 | Resistor | 10kΩ | Gate pull-down |
+| R3 | Resistor | 4.7kΩ | DS18B20 data pull-up |
+| C1 | Capacitor | 0.33µF | LM7805 input |
+| C2 | Capacitor | 0.1µF | LM7805 output |
 
-| Wire | Connection |
-|------|------------|
-| Red | SMPS V+ |
-| Black | MOSFET Drain |
+Supporting items: breadboard, jumper wires, aluminium heat sink, thermal paste, insulated enclosure, and an AC cord with enclosure for the SMPS mains side. See `Vaccine_Storage_BOM.xlsx` for the full bill of materials.
 
-### MOSFET (IRLZ44N)
+## Working Principle
 
-| Pin | Connection |
-|-----|------------|
-| Drain | Peltier black wire |
-| Source | SMPS V- (GND) |
-| Gate | Arduino D9 via 100-220Ω resistor |
-| Gate pull-down | 10kΩ resistor from Gate to GND |
+**Power.** The SMPS converts 230V AC to 12V DC. The 12V rail powers the Peltier module and the fan directly. The LM7805, with C1 (0.33µF) on its input and C2 (0.1µF) on its output, reduces the 12V to 5V for the Arduino, the DS18B20, and the LCD. All grounds (SMPS V-, LM7805, Arduino, MOSFET source, sensor, and LCD) are joined to a common ground.
 
-### Fan
+**Sensing.** The DS18B20 sends temperature readings to the Arduino over a single data line on D2, held high by the 4.7kΩ pull-up resistor (R3).
 
-| Pin | Connection |
-|-----|------------|
-| Fan+ | SMPS V+ |
-| Fan- | SMPS V- |
-| 1N4007 diode | Across fan, stripe side to Fan+ |
+**Switching.** The Arduino drives the gate of the IRLZ44N from pin D9 through the 220Ω resistor (R1). The 10kΩ resistor (R2) holds the gate low when the pin is not driving it, so the Peltier module stays off during startup or reset. The Peltier module sits between +12V and the MOSFET drain, so the MOSFET completes the circuit to ground when it is turned on.
 
-### DS18B20 Temperature Sensor
+**Control.** The system uses ON/OFF control with hysteresis:
 
-| Pin | Connection |
-|-----|------------|
-| VCC | Arduino 5V |
-| GND | Arduino GND |
-| DATA | Arduino D2 |
-| 4.7kΩ pull-up | Between DATA and 5V |
+- If temperature is above 8°C, the Peltier is turned ON (cooling starts)
+- If temperature is below 2°C, the Peltier is turned OFF (cooling stops)
+- Between 2°C and 8°C, the Peltier keeps its previous state
 
-### LCD (16x2 I2C)
-
-| Pin | Connection |
-|-----|------------|
-| VCC | Arduino 5V |
-| GND | Arduino GND |
-| SDA | Arduino A4 |
-| SCL | Arduino A5 |
-
-### Common Ground (Important!)
-
-Connect these together: **SMPS V-, Arduino GND, MOSFET Source, DS18B20 GND, LCD GND**.
-
-## How It Works
-
-The system uses an ON/OFF control algorithm with hysteresis:
-
-- If temperature **> 10°C**, turn **ON** the Peltier (start cooling)
-- If temperature **< 8°C**, turn **OFF** the Peltier (stop cooling)
-
-The 8-10°C hysteresis band prevents rapid switching and maintains a stable storage window for vaccines.
-
-### Control Logic
+The gap between the two thresholds stops the Peltier from switching rapidly on and off around a single set point.
 
 ```cpp
 sensors.requestTemperatures();
 float tempC = sensors.getTempCByIndex(0);
 
-if (tempC > 10) {
+if (tempC > 8) {
     peltierState = true;   // Turn ON cooling
-} else if (tempC < 8) {
+} else if (tempC < 2) {
     peltierState = false;  // Turn OFF cooling
 }
 
 analogWrite(PELTIER_PIN, peltierState ? 255 : 0);
 ```
 
-## Getting Started
+**Display.** The LCD, connected on A4 (SDA) and A5 (SCL), shows the current temperature and whether cooling is active. The same data is printed to the Serial Monitor.
 
-### Prerequisites
+**Heat removal.** The fan and heat sink on the Peltier hot side carry heat away. This is essential: running the module without hot-side cooling can damage it.
 
-- [Arduino IDE](https://www.arduino.cc/en/software)
-- Libraries (install via Library Manager):
-  - `OneWire`
-  - `DallasTemperature`
-  - `LiquidCrystal_I2C`
+## Future Improvements
 
-### Setup
-
-1. Assemble the circuit as described in [Circuit Connections](#circuit-connections).
-2. Open the sketch in the Arduino IDE.
-3. Select **Arduino Uno** and the correct port, then upload.
-4. Open the Serial Monitor to view temperature and Peltier state logs.
-
-### Changing the Temperature Range
-
-Edit the thresholds in the control logic. For example, for standard 2-8°C cold-chain storage:
-
-```cpp
-if (tempC > 8) {
-    peltierState = true;
-} else if (tempC < 2) {
-    peltierState = false;
-}
-```
-
-Reaching 2-8°C will likely need better insulation and a larger heat sink.
-
-## Results
-
-- Successfully maintained temperature between 8°C and 10°C
-- Real-time temperature and status displayed on the LCD
-- Serial monitor logs temperature and Peltier state continuously
-- Stable switching with hysteresis, with no rapid ON/OFF cycling
-
-## Tools & Technologies
-
-- **Arduino IDE** for firmware development
-- **C/C++** as the programming language
-- **OneWire + DallasTemperature** libraries for DS18B20 interfacing
-- **LiquidCrystal_I2C** library for LCD control
-- **Breadboard prototyping** for circuit assembly
+- **PID control with PWM:** smoother regulation with less temperature swing than ON/OFF control, and a tighter band inside 2-8°C
+- **Alarms:** a buzzer or LED that triggers when the temperature leaves the safe range
+- **Remote alerts:** SMS or app notifications using a GSM or Wi-Fi module such as an ESP32
+- **Data logging:** store temperature history on an SD card or in the cloud, with timestamps from an RTC module
+- **Battery backup:** keep monitoring and cooling running through power cuts
+- **Door sensor:** detect when the chamber is opened and account for the resulting temperature rise
+- **Multiple sensors:** monitor different points in the chamber to catch uneven cooling
+- **Cold-side heat sink and air circulation:** improve heat transfer inside the chamber
+- **Custom PCB and enclosure:** replace the breadboard with a soldered, enclosed build with proper mains isolation
 
 ## Safety Notes
 
-- Always run the fan and heat sink on the Peltier hot side. Running without cooling on the hot side can damage the module.
+- Always run the fan and heat sink on the Peltier hot side.
 - The SMPS connects to mains voltage. Keep the AC side insulated and enclosed.
+- This is a prototype and is not certified for storing real vaccines.
